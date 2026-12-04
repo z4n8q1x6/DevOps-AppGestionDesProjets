@@ -50,10 +50,37 @@ pipeline {
         stage('Quality Gate') {
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
-                    script {
-                        def gate = waitForQualityGate()
-                        if (gate.status != 'OK') {
-                            error "Quality Gate : ${gate.status}"
+                    withSonarQubeEnv('SonarQube', envOnly: true) {
+                        script {
+                            def report = readProperties file: 'backend/target/sonar/report-task.txt'
+                            withEnv(["SONAR_TASK_ID=${report.ceTaskId}"]) {
+                                waitUntil(initialRecurrencePeriod: 5000) {
+                                    def task = readJSON text: sh(returnStdout: true, script: '''
+                                        set +x
+                                        curl -fsS --max-time 30 --user "$SONAR_AUTH_TOKEN:" \
+                                            --get --data-urlencode "id=$SONAR_TASK_ID" "$SONAR_HOST_URL/api/ce/task"
+                                    '''), returnPojo: true
+                                    if (task.task.status in ['PENDING', 'IN_PROGRESS']) {
+                                        return false
+                                    }
+                                    if (task.task.status != 'SUCCESS') {
+                                        error "Analyse SonarQube : ${task.task.status}"
+                                    }
+                                    withEnv(["SONAR_ANALYSIS_ID=${task.task.analysisId}"]) {
+                                        def gate = readJSON text: sh(returnStdout: true, script: '''
+                                            set +x
+                                            curl -fsS --max-time 30 --user "$SONAR_AUTH_TOKEN:" \
+                                                --get --data-urlencode "analysisId=$SONAR_ANALYSIS_ID" \
+                                                "$SONAR_HOST_URL/api/qualitygates/project_status"
+                                        '''), returnPojo: true
+                                        echo "Quality Gate : ${gate.projectStatus.status}"
+                                        if (gate.projectStatus.status != 'OK') {
+                                            error 'Le Quality Gate a échoué'
+                                        }
+                                    }
+                                    return true
+                                }
+                            }
                         }
                     }
                 }
