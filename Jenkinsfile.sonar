@@ -50,7 +50,7 @@ pipeline {
         stage('Quality Gate') {
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
-                    withSonarQubeEnv('SonarQube', envOnly: true) {
+                    withSonarQubeEnv(installationName: 'SonarQube', envOnly: true) {
                         script {
                             def report = readProperties file: 'backend/target/sonar/report-task.txt'
                             withEnv(["SONAR_TASK_ID=${report.ceTaskId}"]) {
